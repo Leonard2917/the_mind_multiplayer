@@ -2,7 +2,7 @@
 <html lang="ro">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>The Mind - Multiplayer</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
@@ -11,68 +11,65 @@
     <div class="container">
         <div id="lobbyArea" class="glass-panel">
             <h1 class="title">🧠 THE MIND</h1>
-            <p>Joc de echipă telepatice. Cine ești?</p>
-            
             <input type="text" id="playerNameInput" placeholder="Numele tău" autocomplete="off" class="main-input">
-
             <div class="lobby-actions">
                 <div class="create-section">
-                    <h3>Host Nou</h3>
                     <button id="createBtn" class="btn-primary">Creează Cameră</button>
                 </div>
-                
                 <div class="divider">SAU</div>
-
                 <div class="join-section">
-                    <h3>Alătură-te</h3>
-                    <input type="text" id="roomInput" placeholder="Cod (ex: A1B2C)" autocomplete="off">
+                    <input type="text" id="roomInput" placeholder="Cod" autocomplete="off">
                     <button id="joinBtn" class="btn-secondary">Intră</button>
                 </div>
             </div>
             <div id="lobbyError" class="error-msg"></div>
         </div>
 
-        <div id="gameArea" style="display: none;">
-            <div class="game-layout">
-                <div class="main-game glass-panel">
-                    <div class="header">
-                        <h2>Cameră: <span id="roomDisplay" class="highlight"></span></h2>
-                        <button id="startBtn" class="action-btn" style="display: none;">Începe Jocul</button>
-                        <span id="waitingMsg" style="display: none;" class="waiting-text">Așteptăm hostul să înceapă...</span>
-                    </div>
+        <div id="gameArea" class="game-wrapper glass-panel" style="display: none;">
+            
+            <div class="header">
+                <div class="room-info">Cameră: <span id="roomDisplay" class="highlight"></span></div>
+                <button id="startBtn" class="action-btn" style="display: none;">Începe Jocul</button>
+                <span id="waitingMsg" class="waiting-text" style="display: none;">Așteaptă hostul...</span>
+            </div>
 
-                    <div class="stats">
-                        <div class="stat-box level-box">Nivel: <span id="levelDisplay">1</span></div>
-                        <div class="stat-box lives-box">Vieți: <span id="livesDisplay">3</span> ❤️</div>
-                        <div class="stat-box shuriken-box">
-                            Shuriken: <span id="shurikenDisplay">1</span> 🌟
-                            <button id="useShurikenBtn" class="shuriken-btn">Propune</button>
-                        </div>
-                    </div>
-
-                    <div id="messageArea" class="message"></div>
-                    <div id="actionMessageArea" class="action-message"></div>
-
-                    <div class="players-table" id="playersTable">
-                        </div>
-
-                    <div class="table-area">
-                        <div class="table-label">Ultima carte jucată</div>
-                        <div id="tableTopCard" class="card empty">...</div>
-                    </div>
-
-                    <div class="hand-area">
-                        <div class="hand-label">Cărțile Tale (Joacă doar prima carte!)</div>
-                        <div id="myHand" class="cards-container"></div>
-                    </div>
-                </div>
-
-                <div class="side-panel glass-panel">
-                    <h3>Zona Shuriken 🌟</h3>
-                    <p class="small-text">Cele mai mici cărți decartate vor apărea aici.</p>
-                    <div id="shurikenArea" class="shuriken-cards-container"></div>
+            <div class="stats">
+                <div class="stat-box level-box">Nvl <span id="levelDisplay">1</span></div>
+                <div class="stat-box lives-box">❤️ <span id="livesDisplay">3</span></div>
+                <div class="stat-box shuriken-box">
+                    🌟 <span id="shurikenDisplay">1</span>
+                    <button id="proposeShurikenBtn" class="shuriken-btn">Propune</button>
                 </div>
             </div>
+
+            <div id="voteBanner" class="vote-banner" style="display: none;">
+                <p><strong><span id="voteProposer"></span></strong> propune un Shuriken!</p>
+                <div class="vote-buttons">
+                    <button id="voteYesBtn" class="vote-btn yes-btn">DA</button>
+                    <button id="voteNoBtn" class="vote-btn no-btn">NU</button>
+                </div>
+            </div>
+
+            <div id="messageArea" class="message"></div>
+            <div id="actionMessageArea" class="action-message"></div>
+
+            <div class="players-table" id="playersTable"></div>
+
+            <div class="table-area">
+                <div class="table-label">Cărți Jucate</div>
+                <div id="tableCardsContainer" class="table-cards-row"></div>
+            </div>
+
+            <div id="shurikenAreaWrapper" class="shuriken-wrapper" style="display: none;">
+                <div class="small-text">🌟 Cărți decartate (Shuriken)</div>
+                <div id="shurikenArea" class="shuriken-row"></div>
+            </div>
+
+            <div class="hand-area">
+                <div class="hand-label">Cărțile Tale (Joacă prima carte!)</div>
+                <div id="myHand" class="cards-container"></div>
+            </div>
+
         </div>
     </div>
 

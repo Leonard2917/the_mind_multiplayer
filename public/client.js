@@ -1,5 +1,6 @@
 const socket = io();
 
+// Referințe DOM
 const lobbyArea = document.getElementById('lobbyArea');
 const gameArea = document.getElementById('gameArea');
 const playerNameInput = document.getElementById('playerNameInput');
@@ -10,7 +11,12 @@ const lobbyError = document.getElementById('lobbyError');
 
 const startBtn = document.getElementById('startBtn');
 const waitingMsg = document.getElementById('waitingMsg');
-const useShurikenBtn = document.getElementById('useShurikenBtn');
+const proposeShurikenBtn = document.getElementById('proposeShurikenBtn');
+
+const voteBanner = document.getElementById('voteBanner');
+const voteProposer = document.getElementById('voteProposer');
+const voteYesBtn = document.getElementById('voteYesBtn');
+const voteNoBtn = document.getElementById('voteNoBtn');
 
 const roomDisplay = document.getElementById('roomDisplay');
 const levelDisplay = document.getElementById('levelDisplay');
@@ -18,40 +24,30 @@ const livesDisplay = document.getElementById('livesDisplay');
 const shurikenDisplay = document.getElementById('shurikenDisplay');
 
 const playersTable = document.getElementById('playersTable');
-const tableTopCard = document.getElementById('tableTopCard');
+const tableCardsContainer = document.getElementById('tableCardsContainer');
 const myHand = document.getElementById('myHand');
 const messageArea = document.getElementById('messageArea');
 const actionMessageArea = document.getElementById('actionMessageArea');
+
+const shurikenAreaWrapper = document.getElementById('shurikenAreaWrapper');
 const shurikenArea = document.getElementById('shurikenArea');
 
-function getPlayerName() {
-    return playerNameInput.value.trim() || "Anonim";
-}
+function getPlayerName() { return playerNameInput.value.trim() || "Anonim"; }
 
-createBtn.addEventListener('click', () => {
-    socket.emit('createRoom', getPlayerName());
-});
-
+createBtn.addEventListener('click', () => socket.emit('createRoom', getPlayerName()));
 joinBtn.addEventListener('click', () => {
     const room = roomInput.value.trim();
-    if (room) {
-        socket.emit('joinRoom', { room: room, name: getPlayerName() });
-    } else {
-        lobbyError.innerText = "Te rugăm să introduci un cod!";
-    }
+    if (room) socket.emit('joinRoom', { room: room, name: getPlayerName() });
+    else lobbyError.innerText = "Introdu codul camerei!";
 });
 
-socket.on('errorMsg', (msg) => {
-    lobbyError.innerText = msg;
-});
+socket.on('errorMsg', (msg) => lobbyError.innerText = msg);
+startBtn.addEventListener('click', () => socket.emit('startGame'));
+proposeShurikenBtn.addEventListener('click', () => socket.emit('proposeShuriken'));
 
-startBtn.addEventListener('click', () => {
-    socket.emit('startGame');
-});
-
-useShurikenBtn.addEventListener('click', () => {
-    socket.emit('proposeShuriken');
-});
+// Votare
+voteYesBtn.addEventListener('click', () => socket.emit('castVote', 'yes'));
+voteNoBtn.addEventListener('click', () => socket.emit('castVote', 'no'));
 
 socket.on('gameState', (state) => {
     if (lobbyArea.style.display !== 'none') {
@@ -66,96 +62,102 @@ socket.on('gameState', (state) => {
     messageArea.innerText = state.mistakeMessage;
     actionMessageArea.innerText = state.lastActionMessage;
 
-    // Afișare butoane de Host
+    // Afișare Buton Start Host
     if (!state.isPlaying) {
-        if (state.isHost) {
-            startBtn.style.display = 'inline-block';
-            waitingMsg.style.display = 'none';
-        } else {
-            startBtn.style.display = 'none';
-            waitingMsg.style.display = 'inline-block';
-        }
+        startBtn.style.display = state.isHost ? 'inline-block' : 'none';
+        waitingMsg.style.display = state.isHost ? 'none' : 'inline-block';
     } else {
         startBtn.style.display = 'none';
         waitingMsg.style.display = 'none';
     }
 
-    // Gestionare logica Buton Shuriken Vot
-    if (state.isPlaying && state.shurikens > 0) {
-        useShurikenBtn.style.display = 'inline-block';
-        if (state.shurikenVoteActive) {
-            const myVoteCast = state.allPlayers.find(p => p.id === socket.id)?.hasVoted;
-            if (myVoteCast) {
-                useShurikenBtn.innerText = "Ai votat ✓";
-                useShurikenBtn.classList.remove('voting');
-                useShurikenBtn.disabled = true;
-            } else {
-                useShurikenBtn.innerText = "Aprobă DA!";
-                useShurikenBtn.classList.add('voting');
-                useShurikenBtn.disabled = false;
-            }
+    // Gestionare Buton Propune Shuriken
+    proposeShurikenBtn.style.display = (state.isPlaying && state.shurikens > 0 && !state.shurikenVoteActive) ? 'inline-block' : 'none';
+
+    // Gestionare Banner Votare
+    if (state.shurikenVoteActive) {
+        voteBanner.style.display = 'block';
+        voteProposer.innerText = state.shurikenProposer;
+        
+        // Dacă am votat deja, dezactivez butoanele vizual pt mine
+        const myPlayer = state.allPlayers.find(p => p.id === socket.id);
+        if (myPlayer && (myPlayer.hasVotedYes || myPlayer.hasVotedNo)) {
+            voteYesBtn.disabled = true;
+            voteNoBtn.disabled = true;
+            voteYesBtn.style.opacity = '0.5';
+            voteNoBtn.style.opacity = '0.5';
         } else {
-            useShurikenBtn.innerText = "Propune Shuriken";
-            useShurikenBtn.classList.remove('voting');
-            useShurikenBtn.disabled = false;
+            voteYesBtn.disabled = false;
+            voteNoBtn.disabled = false;
+            voteYesBtn.style.opacity = '1';
+            voteNoBtn.style.opacity = '1';
         }
     } else {
-        useShurikenBtn.style.display = 'none';
+        voteBanner.style.display = 'none';
     }
 
-    // Generare Masă Jucători
+    // Randare Jucători
     playersTable.innerHTML = "";
     state.allPlayers.forEach(player => {
+        let voteClass = '';
+        if (state.shurikenVoteActive) {
+            if (player.hasVotedYes) voteClass = ' voted-yes';
+            if (player.hasVotedNo) voteClass = ' voted-no';
+        }
+
         const pDiv = document.createElement('div');
-        pDiv.className = 'player-avatar' + (player.hasVoted && state.shurikenVoteActive ? ' voted' : '');
-        
-        const nameSpan = document.createElement('span');
-        nameSpan.className = 'p-name';
-        nameSpan.innerText = player.name + (player.id === socket.id ? " (Tu)" : "");
-        
-        const cardsSpan = document.createElement('span');
-        cardsSpan.className = 'p-cards';
-        cardsSpan.innerText = state.isPlaying ? `🃏 ${player.cardsLeft} cărți` : "În așteptare";
-        
-        pDiv.appendChild(nameSpan);
-        pDiv.appendChild(cardsSpan);
+        pDiv.className = `player-avatar${voteClass}`;
+        pDiv.innerHTML = `
+            <span class="p-name">${player.name}${player.id === socket.id ? ' (Tu)' : ''}</span>
+            <span class="p-cards">${state.isPlaying ? `🃏 ${player.cardsLeft}` : '...'}</span>
+        `;
         playersTable.appendChild(pDiv);
     });
 
-    // Masa principală
+    // Randare Masă - Istoric (ultimele 7 cărți pentru a încăpea pe ecran)
+    tableCardsContainer.innerHTML = "";
     if (state.table.length > 0) {
-        const topCard = state.table[state.table.length - 1];
-        if (tableTopCard.innerText != topCard) {
-            tableTopCard.innerText = topCard;
-            tableTopCard.className = 'card table-card';
-        }
+        // Luăm doar ultimele 7 cărți din array
+        const cardsToShow = state.table.slice(-7);
+        cardsToShow.forEach((cardVal, idx) => {
+            const cardEl = document.createElement('div');
+            cardEl.className = 'card table-card table-card-item';
+            cardEl.innerText = cardVal;
+            // Dăm un z-index progresiv ca ultima carte să fie deasupra
+            cardEl.style.zIndex = idx + 1;
+            tableCardsContainer.appendChild(cardEl);
+        });
     } else {
-        tableTopCard.innerText = "...";
-        tableTopCard.className = 'card empty';
+        const emptyCard = document.createElement('div');
+        emptyCard.className = 'card empty';
+        emptyCard.innerText = "...";
+        tableCardsContainer.appendChild(emptyCard);
     }
 
-    // Shuriken decartate
+    // Randare Cărți decartate (Shuriken) - doar dacă există
     shurikenArea.innerHTML = "";
     if (state.shurikenCards && state.shurikenCards.length > 0) {
+        shurikenAreaWrapper.style.display = 'block';
         state.shurikenCards.forEach(cardValue => {
             const cardElement = document.createElement('div');
             cardElement.className = 'card shuriken-card';
             cardElement.innerText = cardValue;
             shurikenArea.appendChild(cardElement);
         });
+    } else {
+        shurikenAreaWrapper.style.display = 'none';
     }
 
-    // Mâna ta
+    // Mâna Jucătorului
     myHand.innerHTML = "";
+    // Animații cărți pierdute (din greșeli)
     if (state.discardedCards && state.discardedCards.length > 0) {
         state.discardedCards.forEach(cardValue => {
             const cardElement = document.createElement('div');
             cardElement.className = 'card discarded';
             cardElement.innerText = cardValue;
             myHand.appendChild(cardElement);
-            setTimeout(() => {
-                if (cardElement.parentNode) cardElement.parentNode.removeChild(cardElement);
-            }, 2200); 
+            setTimeout(() => { if (cardElement.parentNode) cardElement.parentNode.removeChild(cardElement); }, 2000); 
         });
     }
 
@@ -172,25 +174,20 @@ socket.on('gameState', (state) => {
         } else {
             cardElement.classList.add('locked');
         }
-        
         myHand.appendChild(cardElement);
     });
 });
 
 socket.on('gameOver', (data) => {
     setTimeout(() => {
-        alert(`Ai rămas fără vieți! Joc terminat la nivelul ${data.level}.`);
-        if (startBtn.style.display === 'none') {
-            startBtn.innerText = "Joacă din nou";
-        }
+        alert(`Joc terminat! Ați ajuns la nivelul ${data.level}.`);
+        if (startBtn.style.display === 'none') startBtn.innerText = "Joacă din nou";
     }, 500);
 });
 
 socket.on('gameWon', () => {
     setTimeout(() => {
-        alert("🏆 VICTORIE! 🏆\nAți completat nivelul 8 cu succes! Sunteți sincronizați perfect!");
-        if (startBtn.style.display === 'none') {
-            startBtn.innerText = "Joacă din nou";
-        }
+        alert("🏆 VICTORIE! 🏆\nAți completat nivelul 8 perfect!");
+        if (startBtn.style.display === 'none') startBtn.innerText = "Joacă din nou";
     }, 500);
 });

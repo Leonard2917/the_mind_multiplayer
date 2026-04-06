@@ -29,10 +29,12 @@ function startLevel(roomId) {
     room.lastActionMessage = "";
     room.lastDiscarded = {}; 
     room.shurikenCards = []; 
+    
+    // Noul sistem de vot
     room.shurikenVoteActive = false;
-    room.shurikenVotes = [];
+    room.shurikenVotes = { yes: [], no: [] };
+    room.shurikenProposer = "";
 
-    // Recompense hardcodate conform cerinței
     if ([2, 5, 7].includes(room.level)) room.shurikens++;
     if ([3, 4, 8].includes(room.level)) room.lives++;
 
@@ -59,16 +61,54 @@ function checkLevelComplete(roomId) {
     }
 }
 
+function executeShuriken(roomId) {
+    const room = rooms[roomId];
+    room.shurikens--;
+    room.shurikenVoteActive = false;
+    room.shurikenVotes = { yes: [], no: [] };
+    room.mistakeMessage = "Vot acceptat! S-a folosit un Shuriken! 🌟";
+    room.shurikenCards = []; 
+
+    room.players.forEach(pid => {
+        if (room.hands[pid].length > 0) {
+            const smallestCard = room.hands[pid].shift();
+            room.shurikenCards.push(smallestCard);
+        }
+    });
+
+    room.shurikenCards.sort((a, b) => a - b);
+    checkLevelComplete(roomId);
+}
+
+function checkShurikenVotes(roomId) {
+    const room = rooms[roomId];
+    const totalPlayers = room.players.length;
+    const yesCount = room.shurikenVotes.yes.length;
+    const noCount = room.shurikenVotes.no.length;
+
+    // Condiție de majoritate: peste 50%
+    const neededForMajority = Math.floor(totalPlayers / 2) + 1;
+
+    if (yesCount >= neededForMajority) {
+        executeShuriken(roomId);
+    } else if (yesCount + noCount === totalPlayers) {
+        // Toată lumea a votat, dar DA nu a luat majoritate
+        room.shurikenVoteActive = false;
+        room.shurikenVotes = { yes: [], no: [] };
+        room.mistakeMessage = "Votul pentru Shuriken a fost respins.";
+    }
+}
+
 function broadcastRoomState(roomId) {
     const room = rooms[roomId];
     if (!room) return;
 
-    // Pregătim datele jucătorilor pentru a le afișa la "masă"
     const playersData = room.players.map(pid => ({
         id: pid,
         name: room.playerNames[pid],
         cardsLeft: room.hands[pid] ? room.hands[pid].length : 0,
-        hasVoted: room.shurikenVotes.includes(pid)
+        hasVotedYes: room.shurikenVotes.yes.includes(pid),
+        hasVotedNo: room.shurikenVotes.no.includes(pid)
     }));
 
     room.players.forEach(socketId => {
@@ -87,17 +127,16 @@ function broadcastRoomState(roomId) {
             mistakeMessage: room.mistakeMessage,
             lastActionMessage: room.lastActionMessage,
             allPlayers: playersData,
-            shurikenVoteActive: room.shurikenVoteActive
+            shurikenVoteActive: room.shurikenVoteActive,
+            shurikenProposer: room.shurikenProposer
         };
         io.to(socketId).emit('gameState', stateForPlayer);
     });
 }
 
 io.on('connection', (socket) => {
-    
     socket.on('createRoom', (playerName) => {
         const roomId = Math.random().toString(36).substring(2, 7).toUpperCase();
-        
         socket.join(roomId);
         socket.roomId = roomId;
 
@@ -116,7 +155,8 @@ io.on('connection', (socket) => {
             lastDiscarded: {},
             shurikenCards: [],
             shurikenVoteActive: false,
-            shurikenVotes: []
+            shurikenVotes: { yes: [], no: [] },
+            shurikenProposer: ""
         };
 
         broadcastRoomState(roomId);
@@ -126,14 +166,8 @@ io.on('connection', (socket) => {
         let roomId = data.room.toUpperCase();
         let playerName = data.name || "Anonim";
 
-        if (!rooms[roomId]) {
-            socket.emit('errorMsg', 'Camera nu există!');
-            return;
-        }
-        if (rooms[roomId].isPlaying) {
-            socket.emit('errorMsg', 'Jocul a început deja în această cameră!');
-            return;
-        }
+        if (!rooms[roomId]) return socket.emit('errorMsg', 'Camera nu există!');
+        if (rooms[roomId].isPlaying) return socket.emit('errorMsg', 'Jocul a început deja!');
 
         socket.join(roomId);
         socket.roomId = roomId;
@@ -147,49 +181,42 @@ io.on('connection', (socket) => {
     });
 
     socket.on('startGame', () => {
-        const roomId = socket.roomId;
-        if (roomId && rooms[roomId] && rooms[roomId].host === socket.id) {
-            rooms[roomId].isPlaying = true;
-            rooms[roomId].level = 1;
-            rooms[roomId].lives = 3;
-            rooms[roomId].shurikens = 1;
-            startLevel(roomId);
+        if (socket.roomId && rooms[socket.roomId] && rooms[socket.roomId].host === socket.id) {
+            const room = rooms[socket.roomId];
+            room.isPlaying = true;
+            room.level = 1;
+            room.lives = 3;
+            room.shurikens = 1;
+            startLevel(socket.roomId);
         }
     });
 
-    // Votarea pentru Shuriken
     socket.on('proposeShuriken', () => {
         const room = rooms[socket.roomId];
-        if (!room || !room.isPlaying || room.shurikens <= 0) return;
+        if (!room || !room.isPlaying || room.shurikens <= 0 || room.shurikenVoteActive) return;
 
-        if (!room.shurikenVoteActive) {
-            room.shurikenVoteActive = true;
-            room.shurikenVotes = [socket.id];
-            room.mistakeMessage = `${room.playerNames[socket.id]} a propus folosirea unui Shuriken!`;
-        } else if (!room.shurikenVotes.includes(socket.id)) {
-            room.shurikenVotes.push(socket.id);
-        }
-
-        // Dacă toți au votat DA
-        if (room.shurikenVotes.length === room.players.length) {
-            room.shurikens--;
-            room.shurikenVoteActive = false;
-            room.shurikenVotes = [];
-            room.mistakeMessage = "S-a folosit un Shuriken! 🌟 Toată lumea a decartat.";
-            room.shurikenCards = []; 
-
-            room.players.forEach(pid => {
-                if (room.hands[pid].length > 0) {
-                    const smallestCard = room.hands[pid].shift();
-                    room.shurikenCards.push(smallestCard);
-                }
-            });
-
-            room.shurikenCards.sort((a, b) => a - b);
-            checkLevelComplete(socket.roomId);
-        }
-
+        room.shurikenVoteActive = true;
+        // Cel care propune votează DA automat
+        room.shurikenVotes = { yes: [socket.id], no: [] };
+        room.shurikenProposer = room.playerNames[socket.id];
+        room.mistakeMessage = `${room.shurikenProposer} propune un Shuriken! (Așteptăm voturi...)`;
+        
+        checkShurikenVotes(socket.roomId);
         broadcastRoomState(socket.roomId);
+    });
+
+    socket.on('castVote', (voteType) => {
+        const room = rooms[socket.roomId];
+        if (!room || !room.shurikenVoteActive) return;
+
+        // Nu lăsăm pe cineva să voteze de 2 ori
+        if (!room.shurikenVotes.yes.includes(socket.id) && !room.shurikenVotes.no.includes(socket.id)) {
+            if (voteType === 'yes') room.shurikenVotes.yes.push(socket.id);
+            if (voteType === 'no') room.shurikenVotes.no.push(socket.id);
+            
+            checkShurikenVotes(socket.roomId);
+            broadcastRoomState(socket.roomId);
+        }
     });
 
     socket.on('playCard', (card) => {
@@ -202,16 +229,17 @@ io.on('connection', (socket) => {
 
         if (playerHand.length === 0 || playerHand[0] !== card) return;
 
-        // Dacă cineva joacă o carte, se anulează automat orice vot pentru shuriken
-        room.shurikenVoteActive = false;
-        room.shurikenVotes = [];
+        // Dacă o carte e jucată, votul curent pică automat
+        if (room.shurikenVoteActive) {
+            room.shurikenVoteActive = false;
+            room.shurikenVotes = { yes: [], no: [] };
+            room.mistakeMessage = "Vot anulat deoarece o carte a fost jucată!";
+        }
 
         room.lastDiscarded = {};
         room.shurikenCards = []; 
-        
         room.hands[socket.id] = playerHand.filter(c => c !== card);
-        room.mistakeMessage = "";
-        room.lastActionMessage = `${playerName} a jucat ${card}`; // Mesajul personalizat
+        room.lastActionMessage = `${playerName} a jucat ${card}`;
 
         let mistakeHappened = false;
 
@@ -245,18 +273,16 @@ io.on('connection', (socket) => {
     });
 
     socket.on('disconnect', () => {
-        const roomId = socket.roomId;
-        if (roomId && rooms[roomId]) {
-            rooms[roomId].players = rooms[roomId].players.filter(id => id !== socket.id);
-            delete rooms[roomId].playerNames[socket.id];
+        if (socket.roomId && rooms[socket.roomId]) {
+            const room = rooms[socket.roomId];
+            room.players = room.players.filter(id => id !== socket.id);
+            delete room.playerNames[socket.id];
 
-            if (rooms[roomId].players.length === 0) {
-                delete rooms[roomId];
+            if (room.players.length === 0) {
+                delete rooms[socket.roomId];
             } else {
-                if (rooms[roomId].host === socket.id) {
-                    rooms[roomId].host = rooms[roomId].players[0];
-                }
-                broadcastRoomState(roomId);
+                if (room.host === socket.id) room.host = room.players[0];
+                broadcastRoomState(socket.roomId);
             }
         }
     });
@@ -264,5 +290,5 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-    console.log(`Serverul a pornit. Accesează http://localhost:${PORT}`);
+    console.log(`Serverul a pornit la portul ${PORT}`);
 });
